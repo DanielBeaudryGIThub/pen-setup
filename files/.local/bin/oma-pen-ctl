@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
-"""Control the Wacom pen setup daemon.
+"""Control the OmaPenDriver daemon.
 
-    wacom-pen-ctl status [--json]
-    wacom-pen-ctl set-mode mouse|tablet|native
-    wacom-pen-ctl enable                    # re-enable with the configured mode
-    wacom-pen-ctl disable                   # release pen + pad (native)
-    wacom-pen-ctl auto on|off
-    wacom-pen-ctl set-rule <class> <mouse|tablet>
-    wacom-pen-ctl del-rule <class>
-    wacom-pen-ctl add-app [mouse|tablet]    # add the focused window class
-    wacom-pen-ctl set-button <button> <action>
-    wacom-pen-ctl set-strip-sensitivity <0.25-4>
-    wacom-pen-ctl set-pressure-sensitivity <0.25-4>
-    wacom-pen-ctl set-pressure-curve <p0> <p1> <p2> <p3> <p4>   # 0..1 each
-    wacom-pen-ctl set-pressure-curve 0,0.45,0.7,0.88,1
-    wacom-pen-ctl reset-pressure-curve
-    wacom-pen-ctl set-area <x> <y> <w> <h>   # normalized 0..1
-    wacom-pen-ctl reset-area
-    wacom-pen-ctl test-button <button>       # fire a mapped action once
-    wacom-pen-ctl apply                     # restart the daemon
-    wacom-pen-ctl active                    # focused window class
+    oma-pen-ctl status [--json]
+    oma-pen-ctl set-mode mouse|tablet|native
+    oma-pen-ctl enable                    # re-enable with the configured mode
+    oma-pen-ctl disable                   # release pen + pad (native)
+    oma-pen-ctl auto on|off
+    oma-pen-ctl set-rule <class> <mouse|tablet>
+    oma-pen-ctl del-rule <class>
+    oma-pen-ctl add-app [mouse|tablet]    # add the focused window class
+    oma-pen-ctl set-button <button> <action>
+    oma-pen-ctl set-strip-sensitivity <0.25-4>
+    oma-pen-ctl set-pressure-sensitivity <0.25-4>
+    oma-pen-ctl set-pressure-curve <p0> <p1> <p2> <p3> <p4>   # 0..1 each
+    oma-pen-ctl set-pressure-curve 0,0.45,0.7,0.88,1
+    oma-pen-ctl reset-pressure-curve
+    oma-pen-ctl set-area <x> <y> <w> <h>   # normalized 0..1
+    oma-pen-ctl reset-area
+    oma-pen-ctl test-button <button>       # fire a mapped action once
+    oma-pen-ctl apply                     # restart the daemon
+    oma-pen-ctl active                    # focused window class
 
 Buttons: tip, stylus, stylus2, pad:0 .. pad:9, strip:0 (left), strip:1 (right),
          ring:0 (ring/dial turn), ring-btn:N (ring/dial button),
@@ -33,11 +33,11 @@ import os
 import subprocess
 import sys
 
-CONFIG_DIR = os.path.expanduser("~/.config/wacom-pen")
+CONFIG_DIR = os.path.expanduser("~/.config/oma-pen")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-SOCKET_PATH = os.path.join(RUNTIME_DIR, "wacom-pen.sock")
-UNIT = "wacom-pen.service"
+SOCKET_PATH = os.path.join(RUNTIME_DIR, "oma-pen.sock")
+UNIT = "oma-pen.service"
 
 DEFAULT_CONFIG = {
     "version": 2,
@@ -276,7 +276,7 @@ def main():
     if cmd in ("set-mode", "mode"):
         mode = args[1] if len(args) > 1 else ""
         if mode not in ("mouse", "tablet", "native"):
-            log("usage: wacom-pen-ctl set-mode mouse|tablet|native")
+            log("usage: oma-pen-ctl set-mode mouse|tablet|native")
             return 2
         if mode == "native":
             out = mutate({"cmd": "disable"}, lambda c: c.update(enabled=False))
@@ -303,7 +303,7 @@ def main():
 
     elif cmd in ("set-rule", "rule"):
         if len(args) < 3 or args[2] not in ("mouse", "tablet"):
-            log("usage: wacom-pen-ctl set-rule <class> <mouse|tablet>")
+            log("usage: oma-pen-ctl set-rule <class> <mouse|tablet>")
             return 2
         pattern, mode = args[1], args[2]
         out = mutate(
@@ -313,7 +313,7 @@ def main():
 
     elif cmd in ("del-rule", "remove-rule"):
         if len(args) < 2:
-            log("usage: wacom-pen-ctl del-rule <class>")
+            log("usage: oma-pen-ctl del-rule <class>")
             return 2
         pattern = args[1]
         out = mutate(
@@ -331,7 +331,7 @@ def main():
             "tablet" if cfg.get("mode", "mouse") == "mouse" else "mouse"
         )
         if mode not in ("mouse", "tablet"):
-            log("usage: wacom-pen-ctl add-app [mouse|tablet]")
+            log("usage: oma-pen-ctl add-app [mouse|tablet]")
             return 2
         out = mutate(
             {"cmd": "set-rule", "class": cls, "mode": mode},
@@ -341,7 +341,7 @@ def main():
 
     elif cmd == "set-button":
         if len(args) < 3:
-            log("usage: wacom-pen-ctl set-button <button> <action>")
+            log("usage: oma-pen-ctl set-button <button> <action>")
             return 2
         button, action = args[1], args[2]
         out = mutate(
@@ -351,7 +351,7 @@ def main():
 
     elif cmd == "set-strip-sensitivity":
         if len(args) < 2:
-            log("usage: wacom-pen-ctl set-strip-sensitivity <0.25-4>")
+            log("usage: oma-pen-ctl set-strip-sensitivity <0.25-4>")
             return 2
         try:
             value = float(args[1])
@@ -366,7 +366,7 @@ def main():
 
     elif cmd == "set-pressure-sensitivity":
         if len(args) < 2:
-            log("usage: wacom-pen-ctl set-pressure-sensitivity <0.25-4>")
+            log("usage: oma-pen-ctl set-pressure-sensitivity <0.25-4>")
             return 2
         try:
             value = float(args[1])
@@ -387,7 +387,7 @@ def main():
         else:
             vals = []
         if len(vals) != 5:
-            log("usage: wacom-pen-ctl set-pressure-curve <p0> <p1> <p2> <p3> <p4>")
+            log("usage: oma-pen-ctl set-pressure-curve <p0> <p1> <p2> <p3> <p4>")
             return 2
         try:
             curve = [max(0.0, min(1.0, float(v))) for v in vals]
@@ -410,7 +410,7 @@ def main():
 
     elif cmd == "set-area":
         if len(args) < 5:
-            log("usage: wacom-pen-ctl set-area <x> <y> <w> <h>   (0..1)")
+            log("usage: oma-pen-ctl set-area <x> <y> <w> <h>   (0..1)")
             return 2
         try:
             x, y, w, h = (float(v) for v in args[1:5])
@@ -430,7 +430,7 @@ def main():
 
     elif cmd == "test-button":
         if len(args) < 2:
-            log("usage: wacom-pen-ctl test-button <button>")
+            log("usage: oma-pen-ctl test-button <button>")
             return 2
         out, error = request({"cmd": "test-button", "button": args[1]})
         if out is None:

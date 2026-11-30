@@ -5,20 +5,20 @@ import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
-// Pen Setup — live control for the Wacom pen daemon.
+// OmaPenDriver — live control for the Wacom pen daemon.
 //
-// Everything is applied by `~/.local/bin/wacom-pen-ctl`, which talks to the
-// `wacom-pen.service` daemon over a UNIX socket. The daemon owns the pen and
+// Everything is applied by `~/.local/bin/oma-pen-ctl`, which talks to the
+// `oma-pen.service` daemon over a UNIX socket. The daemon owns the pen and
 // the tablet pad, so changing mode, a button mapping, the active area, or a
 // per-app rule takes effect in milliseconds without restarting a unit.
 Panel {
   id: root
-  moduleName: "pen-setup"
-  ipcTarget: "pen-setup"
+  moduleName: "oma-pen-driver"
+  ipcTarget: "oma-pen-driver"
   manageIpc: false
 
   // The installed plugin's own folder, used to read its manifest version.
-  readonly property string pluginId: "pen-setup"
+  readonly property string pluginId: "oma-pen-driver"
   readonly property string manifestPath:
     (Quickshell.env("HOME") || "") + "/.config/omarchy/plugins/" + pluginId + "/manifest.json"
 
@@ -337,7 +337,7 @@ Panel {
     if (actionProc.running) return
     busy = true
     notice = ""
-    actionProc.command = ["wacom-pen-ctl"].concat(args)
+    actionProc.command = ["oma-pen-ctl"].concat(args)
     actionProc.running = true
   }
 
@@ -515,7 +515,7 @@ Panel {
 
   Process {
     id: statusProc
-    command: ["wacom-pen-ctl", "status", "--json"]
+    command: ["oma-pen-ctl", "status", "--json"]
     stdout: StdioCollector {
       id: statusOut
       waitForEnd: true
@@ -584,11 +584,11 @@ Panel {
     active: root.enabled
     activeColor: root.standby ? root.urgent : root.accent
     tooltipText: {
-      if (!root.daemonUp) return "Pen Setup · daemon not running"
-      if (root.permissionDenied) return "Pen Setup · input permission denied — re-run install.sh"
-      if (!root.enabled) return "Pen Setup · off (native tablet)"
-      if (root.standby) return "Pen Setup · standby — waiting for a tablet"
-      return "Pen Setup · " + (root.effective === "tablet" ? "pressure" : "mouse") +
+      if (!root.daemonUp) return "OmaPenDriver · daemon not running"
+      if (root.permissionDenied) return "OmaPenDriver · input permission denied — re-run install.sh"
+      if (!root.enabled) return "OmaPenDriver · off (native tablet)"
+      if (root.standby) return "OmaPenDriver · standby — waiting for a tablet"
+      return "OmaPenDriver · " + (root.effective === "tablet" ? "pressure" : "mouse") +
         (root.activeClass ? " · " + root.activeClass : "")
     }
     onPressed: function(buttonCode) {
@@ -654,7 +654,7 @@ Panel {
               spacing: Style.space(2)
 
               Text {
-                text: "Pen Setup"
+                text: "OmaPenDriver"
                 color: root.foreground
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.title
@@ -1062,7 +1062,7 @@ Panel {
             visible: root.permissionDenied
             text: root.permissionHint !== ""
               ? root.permissionHint
-              : "Pen Setup cannot access the tablet's input devices. Re-run ./install.sh to install the udev rule, then restart the daemon."
+              : "OmaPenDriver cannot access the tablet's input devices. Re-run ./install.sh to install the udev rule, then restart the daemon."
             color: root.urgent
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption

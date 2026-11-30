@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Build the release package for Pen Setup.
+# Build the release package for OmaPenDriver.
 #
-#   ./scripts/package.sh            -> dist/Pen-Setup-<version>.zip
+#   ./scripts/package.sh            -> dist/OmaPenDriver-<version>.zip
 #
-# The zip contains one top-level folder (Pen-Setup-<version>) so it unpacks
+# The zip contains one top-level folder (OmaPenDriver-<version>) so it unpacks
 # the same way the published releases do:
 #
-#   unzip Pen-Setup-<version>.zip && cd Pen-Setup-<version> && ./install.sh
+#   unzip OmaPenDriver-<version>.zip && cd OmaPenDriver-<version> && ./install.sh
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
-  "$HERE/files/.config/omarchy/plugins/pen-setup/manifest.json")"
-NAME="Pen-Setup-$VERSION"
+  "$HERE/files/.config/omarchy/plugins/oma-pen-driver/manifest.json")"
+NAME="OmaPenDriver-$VERSION"
 DIST="$HERE/dist"
 STAGE="$DIST/$NAME"
 

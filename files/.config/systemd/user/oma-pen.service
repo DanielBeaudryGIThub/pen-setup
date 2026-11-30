@@ -1,0 +1,15 @@
+[Unit]
+Description=OmaPenDriver (graphics tablet: mouse / pressure modes, tip curve, per-app rules)
+Documentation=file://%h/.local/bin/oma-pen-daemon.py
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/oma-pen-daemon.py
+Restart=always
+RestartSec=2
+Environment=OMA_PEN_DEBUG=0
+
+[Install]
+WantedBy=graphical-session.target

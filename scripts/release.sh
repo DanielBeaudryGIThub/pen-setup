@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cut a Pen Setup release: bump the version, rebuild the zip, commit, tag,
+# Cut a OmaPenDriver release: bump the version, rebuild the zip, commit, tag,
 # push, and publish a GitHub release.
 #
 # Workflow for a new release:
@@ -15,8 +15,8 @@ set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$HERE"
 
-MANIFEST="$HERE/files/.config/omarchy/plugins/pen-setup/manifest.json"
-REPO="DanielBeaudryGIThub/pen-setup"
+MANIFEST="$HERE/files/.config/omarchy/plugins/oma-pen-driver/manifest.json"
+REPO="DanielBeaudryGIThub/OmaPenDriver"
 
 VERSION="${1:-}"
 if [ -z "$VERSION" ]; then
@@ -52,14 +52,14 @@ with open(path, "w") as fh:
 print(f"  manifest version -> {version}")
 PY
   git add "$MANIFEST"
-  git commit -m "Pen Setup $VERSION"
+  git commit -m "OmaPenDriver $VERSION"
 else
   echo "  manifest already at $VERSION (assuming the release commit is in place)"
 fi
 
 # 2. build the package ------------------------------------------------------
 ./scripts/package.sh
-ZIP="$HERE/dist/Pen-Setup-$VERSION.zip"
+ZIP="$HERE/dist/OmaPenDriver-$VERSION.zip"
 SUMS="$HERE/dist/SHA256SUMS"
 [ -f "$ZIP" ] || { echo "error: package.sh did not produce $ZIP" >&2; exit 1; }
 
@@ -67,26 +67,26 @@ SUMS="$HERE/dist/SHA256SUMS"
 # `git add` re-stages everything so a version bump done above is included.
 git add -A
 if ! git diff --cached --quiet; then
-  git commit -m "Pen Setup $VERSION"
+  git commit -m "OmaPenDriver $VERSION"
 fi
 
 if git rev-parse "v$VERSION" >/dev/null 2>&1; then
   echo "  tag v$VERSION already exists; skipping tag"
 else
-  git tag -a "v$VERSION" -m "Pen Setup $VERSION"
+  git tag -a "v$VERSION" -m "OmaPenDriver $VERSION"
 fi
 git push origin HEAD
 git push origin "v$VERSION"
 
 # 4. publish (or refresh) the GitHub release ---------------------------------
-NOTES="Pen Setup $VERSION — auto-built package ($(basename "$ZIP") and $(basename "$SUMS"))."
+NOTES="OmaPenDriver $VERSION — auto-built package ($(basename "$ZIP") and $(basename "$SUMS"))."
 if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then
   echo "  release v$VERSION already exists; uploading assets"
   gh release upload "v$VERSION" "$ZIP" "$SUMS" --repo "$REPO" --clobber
 else
-  gh release create "v$VERSION" --repo "$REPO" --title "Pen Setup $VERSION" \
+  gh release create "v$VERSION" --repo "$REPO" --title "OmaPenDriver $VERSION" \
     --notes "$NOTES" "$ZIP" "$SUMS"
 fi
 
 echo
-echo "published Pen Setup $VERSION"
+echo "published OmaPenDriver $VERSION"

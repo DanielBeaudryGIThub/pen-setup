@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "oma-pen-driver",
+  "name": "OmaPenDriver",
+  "version": "2.0.0",
+  "author": "DanielBeaudryGIThub",
+  "license": "MIT",
+  "description": "OmaPenDriver \u2014 graphics tablet control: mouse/pressure modes, a draggable tip-sensitivity curve, button remap, and per-application rules.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "activation": "on-demand",
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "OmaPenDriver",
+    "description": "Mouse / pressure modes, tip curve and per-app pen rules.",
+    "category": "System",
+    "aliases": [
+      "pen",
+      "oma pen",
+      "omapen",
+      "oma pen driver",
+      "pen driver",
+      "wacom",
+      "tablet",
+      "stylus"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

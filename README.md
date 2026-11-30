@@ -1,4 +1,4 @@
-# Pen Setup — graphics-tablet control for Omarchy
+# OmaPenDriver — graphics-tablet control for Omarchy
 
 A bar widget + user daemon that turns any graphics tablet into two switchable
 personalities on [Omarchy](https://omarchy.org/) (Hyprland/Wayland):
@@ -16,12 +16,12 @@ mapped to smooth high-resolution scrolling with flick acceleration.
 Free and open source under the [MIT license](LICENSE). No account, no
 telemetry, no network access.
 
-![Pen Setup panel](docs/panel.png)
+![OmaPenDriver panel](docs/panel.png)
 
 ## Downloads
 
-Grab the latest package from **[Releases](https://github.com/DanielBeaudryGIThub/pen-setup/releases/latest)**
-(`Pen-Setup-<version>.zip`), or clone this repo. Both contain the same files.
+Grab the latest package from **[Releases](https://github.com/DanielBeaudryGIThub/OmaPenDriver/releases/latest)**
+(`OmaPenDriver-<version>.zip`), or clone this repo. Both contain the same files.
 
 ## Features
 
@@ -36,7 +36,7 @@ Grab the latest package from **[Releases](https://github.com/DanielBeaudryGIThub
 | **Tablet active area** | Drag the corners in the panel to crop the tablet to the part of the screen you want. |
 | **Touch strips** | Continuous high-resolution wheel events: a slow stroke scrolls ~24 notches, a quick flick accelerates up to ~2.2×. Sensitivity: Gentle / Normal / Fast / Very fast. |
 | **Bar widget + menu row** | Lives on the right side of the Omarchy bar, and opens from Super+Space (search "pen"). |
-| **CLI** | `wacom-pen-ctl` for scripts: mode, buttons, strips, area, status. |
+| **CLI** | `oma-pen-ctl` for scripts: mode, buttons, strips, area, status. |
 
 ## Tablet compatibility
 
@@ -54,7 +54,7 @@ without a model list.
 - Two- and three-button pens are supported (`BTN_STYLUS`, `BTN_STYLUS2`,
   `BTN_STYLUS3`).
 - `devices.vendors` / `devices.pen` / `devices.pad` in
-  `~/.config/wacom-pen/config.json` can restrict discovery when several
+  `~/.config/oma-pen/config.json` can restrict discovery when several
   tablets are connected.
 
 Limitations: a tablet that only exposes a proprietary HID interface (no
@@ -76,11 +76,11 @@ wireless-status reporting is not managed.
   tablet purely by its input capabilities — a stylus pen and a pad with
   express keys or touch strips — so there are no vendor ids or model names to
   edit. To limit detection to specific vendors or name patterns, set
-  `devices` in `~/.config/wacom-pen/config.json`.
+  `devices` in `~/.config/oma-pen/config.json`.
 - Your user must be able to read the tablet's `/dev/input/event*` nodes and
   create a `uinput` device. The installer adds
-  `/etc/udev/rules.d/70-wacom-pen.rules` (access through `uaccess`, no logout
-  or group change needed) and `/etc/modules-load.d/wacom-pen.conf` (loads the
+  `/etc/udev/rules.d/70-oma-pen.rules` (access through `uaccess`, no logout
+  or group change needed) and `/etc/modules-load.d/oma-pen.conf` (loads the
   `uinput` module). Run `./install.sh` from a terminal so it can ask for sudo
   once; if you copy the files by hand, install those files yourself as well.
 
@@ -90,16 +90,16 @@ From a release zip:
 
 ```bash
 cd ~/Downloads
-unzip Pen-Setup-<version>.zip
-cd Pen-Setup-<version>
+unzip OmaPenDriver-<version>.zip
+cd OmaPenDriver-<version>
 ./install.sh
 ```
 
 Or from a clone:
 
 ```bash
-git clone https://github.com/DanielBeaudryGIThub/pen-setup.git
-cd pen-setup
+git clone https://github.com/DanielBeaudryGIThub/OmaPenDriver.git
+cd oma-pen-driver
 ./install.sh
 ```
 
@@ -107,24 +107,24 @@ The installer:
 
 1. copies the plugin, daemon, CLI, systemd unit and default config into
    `~/.config` / `~/.local`;
-2. installs `/etc/udev/rules.d/70-wacom-pen.rules` and
-   `/etc/modules-load.d/wacom-pen.conf` (asks for sudo once) and loads `uinput`
+2. installs `/etc/udev/rules.d/70-oma-pen.rules` and
+   `/etc/modules-load.d/oma-pen.conf` (asks for sudo once) and loads `uinput`
    so the daemon can read the tablet and create virtual input devices;
-3. adds `pen-setup` to the right side of the Omarchy bar (once — it
-   will not duplicate the entry; a `dbeaudry.pensetup` entry from an older
-   release is migrated automatically);
-4. adds a **Pen Setup** row to the Super+Space menu (a `.bak` copy of the menu
+3. adds `oma-pen-driver` to the right side of the Omarchy bar (once — it
+   will not duplicate the entry; `pen-setup` and `dbeaudry.pensetup` entries
+   from older releases are migrated automatically);
+4. adds an **OmaPenDriver** row to the Super+Space menu (a `.bak` copy of the menu
    file is made first);
-5. enables and starts `wacom-pen.service`;
+5. enables and starts `oma-pen.service`;
 6. restarts the Omarchy shell so the widget appears.
 
 The installer is idempotent: re-running it keeps your existing
-`~/.config/wacom-pen/config.json` and bar layout.
+`~/.config/oma-pen/config.json` and bar layout.
 
 ## Use
 
 - Click the pen icon in the bar, or run
-  `omarchy-shell pen-setup toggle`.
+  `omarchy-shell oma-pen-driver toggle`.
 - **Mouse mode / Pressure mode** — the toggle at the top.
 - **Per-application** — rules switch modes by window class when you focus an
   app. *Add "…"* uses the currently focused window class.
@@ -152,18 +152,18 @@ independently of the other.
 ## CLI
 
 ```bash
-wacom-pen-ctl status
-wacom-pen-ctl set-mode mouse|tablet|native
-wacom-pen-ctl set-button stylus "key:ctrl+z"
-wacom-pen-ctl set-strip-sensitivity 1.75
-wacom-pen-ctl set-pressure-sensitivity 2
-wacom-pen-ctl set-pressure-curve 0 0.45 0.7 0.88 1
-wacom-pen-ctl reset-pressure-curve
-wacom-pen-ctl reset-area
+oma-pen-ctl status
+oma-pen-ctl set-mode mouse|tablet|native
+oma-pen-ctl set-button stylus "key:ctrl+z"
+oma-pen-ctl set-strip-sensitivity 1.75
+oma-pen-ctl set-pressure-sensitivity 2
+oma-pen-ctl set-pressure-curve 0 0.45 0.7 0.88 1
+oma-pen-ctl reset-pressure-curve
+oma-pen-ctl reset-area
 ```
 
-`wacom-pen-ctl status --json` prints the whole state for scripting.
-Your settings live in `~/.config/wacom-pen/config.json`.
+`oma-pen-ctl status --json` prints the whole state for scripting.
+Your settings live in `~/.config/oma-pen/config.json`.
 
 ## Troubleshooting
 
@@ -173,13 +173,13 @@ Your settings live in `~/.config/wacom-pen/config.json`.
 - **Tablet is plugged in but the panel says "input access denied"** — the
   daemon cannot open `/dev/input/event*` or `/dev/uinput`. Re-run `./install.sh`
   from a terminal to install the udev rule, then
-  `systemctl --user restart wacom-pen.service`. (If you installed by hand,
-  install `files/etc/udev/rules.d/70-wacom-pen.rules` and
-  `files/etc/modules-load.d/wacom-pen.conf` under `/etc`, then run
+  `systemctl --user restart oma-pen.service`. (If you installed by hand,
+  install `files/etc/udev/rules.d/70-oma-pen.rules` and
+  `files/etc/modules-load.d/oma-pen.conf` under `/etc`, then run
   `sudo modprobe uinput && sudo udevadm control --reload-rules && sudo udevadm trigger --action=change --subsystem-match=input`.)
 - **Daemon exits with "virtual pointer not registered"** — another process may
   hold the pen; stop old helper scripts and restart
-  `systemctl --user restart wacom-pen.service`.
+  `systemctl --user restart oma-pen.service`.
 - **Pressure apps see no pressure** — add a per-app rule for that app (the
   panel's *Add "…"* button uses the focused window class).
 - **Golden cursor / no pointer** — make sure `python-evdev` is installed and
@@ -187,16 +187,16 @@ Your settings live in `~/.config/wacom-pen/config.json`.
 - **A strip scrolls the opposite way** — set that strip to `Scroll down / up`
   (or `Scroll left / right`) in the panel; the two strips are configured
   independently.
-- **Logs** — `journalctl --user -u wacom-pen.service -n 40`.
+- **Logs** — `journalctl --user -u oma-pen.service -n 40`.
 
 ## Uninstall
 
 ```bash
-./uninstall.sh            # keeps ~/.config/wacom-pen/config.json
+./uninstall.sh            # keeps ~/.config/oma-pen/config.json
 ./uninstall.sh --purge    # also removes the saved config
 ```
 
-The `pensetup` row in `~/.config/omarchy/extensions/omarchy-menu.jsonc` is left
+The `omapen` row in `~/.config/omarchy/extensions/omarchy-menu.jsonc` is left
 in place; delete it by hand if you want it gone.
 
 ## Project layout
@@ -204,15 +204,15 @@ in place; delete it by hand if you want it gone.
 ```
 install.sh                                  installer (bar + menu + service)
 uninstall.sh                                remover (keeps config by default)
-files/.local/bin/wacom-pen-daemon.py        the daemon (owns pen + pad)
-files/.local/bin/wacom-pen-ctl              CLI used by the panel
-files/.config/omarchy/plugins/pen-setup/
+files/.local/bin/oma-pen-daemon.py        the daemon (owns pen + pad)
+files/.local/bin/oma-pen-ctl              CLI used by the panel
+files/.config/omarchy/plugins/oma-pen-driver/
     manifest.json                           plugin manifest (author, version)
     Panel.qml                               bar widget / panel UI
-files/.config/systemd/user/wacom-pen.service
-files/.config/wacom-pen/config.json         default settings
-files/etc/udev/rules.d/70-wacom-pen.rules   tablet + uinput access for the user
-files/etc/modules-load.d/wacom-pen.conf     loads the uinput module
+files/.config/systemd/user/oma-pen.service
+files/.config/oma-pen/config.json         default settings
+files/etc/udev/rules.d/70-oma-pen.rules   tablet + uinput access for the user
+files/etc/modules-load.d/oma-pen.conf     loads the uinput module
 scripts/package.sh                          builds the release zip in dist/
 docs/panel.png                              screenshot used above
 ```

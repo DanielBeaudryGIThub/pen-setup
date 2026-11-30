@@ -1,4 +1,4 @@
-# Pen Setup — grant the active seat user access to graphics tablets.
+# OmaPenDriver — grant the active seat user access to graphics tablets.
 #
 # Arch ships /dev/input/event* as root:input and /dev/uinput as root:root, so a
 # user service cannot read the tablet or create the virtual pointer/tablet

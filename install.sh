@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
-# Pen Setup — install / restore into the current Omarchy session.
+# OmaPenDriver — install / restore into the current Omarchy session.
 #
 # Copies the bar plugin, the pen daemon, the CLI, the systemd unit and the
 # default config, then wires the widget into the bar and the main menu.
 # Safe to run again: existing config and bar layout entries are preserved.
+#
+# Upgrading from the old "Pen Setup" release (1.x) is handled in place: the
+# saved config, the plugin id, the bar entry, the menu row and the systemd
+# unit are all migrated to the OmaPenDriver names.
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PLUGIN_ID="pen-setup"
-LEGACY_ID="dbeaudry.pensetup"   # pre-1.2 plugin id, migrated on install
+PLUGIN_ID="oma-pen-driver"
+MENU_KEY="omapen"
+# Plugin ids used by older releases, removed/migrated on install.
+LEGACY_IDS=("pen-setup" "dbeaudry.pensetup")
+LEGACY_MENU_KEY="pensetup"
 SHELL_JSON="$HOME/.config/omarchy/shell.json"
 MENU_FILE="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
-UDEV_RULE_SRC="$HERE/files/etc/udev/rules.d/70-wacom-pen.rules"
-UDEV_RULE_DST="/etc/udev/rules.d/70-wacom-pen.rules"
-MODULE_CONF_SRC="$HERE/files/etc/modules-load.d/wacom-pen.conf"
-MODULE_CONF_DST="/etc/modules-load.d/wacom-pen.conf"
+UDEV_RULE_SRC="$HERE/files/etc/udev/rules.d/70-oma-pen.rules"
+UDEV_RULE_DST="/etc/udev/rules.d/70-oma-pen.rules"
+MODULE_CONF_SRC="$HERE/files/etc/modules-load.d/oma-pen.conf"
+MODULE_CONF_DST="/etc/modules-load.d/oma-pen.conf"
 
 say() { printf '  %s\n' "$*"; }
 
-echo "Pen Setup — installing from $HERE"
+echo "OmaPenDriver — installing from $HERE"
 
 # --- requirements ---------------------------------------------------------
 if ! command -v python3 >/dev/null 2>&1; then
@@ -31,26 +38,50 @@ if ! python3 -c 'import evdev' >/dev/null 2>&1; then
   exit 1
 fi
 
+# --- migrate from Pen Setup 1.x -------------------------------------------
+# Stop the old unit before replacing its files, so the daemon releases the
+# tablet (which also clears any held button) instead of being killed mid-grab.
+if systemctl --user list-unit-files wacom-pen.service >/dev/null 2>&1 \
+   && systemctl --user cat wacom-pen.service >/dev/null 2>&1; then
+  systemctl --user disable --now wacom-pen.service >/dev/null 2>&1 || true
+  say "stopped the old wacom-pen.service"
+fi
+rm -f "$HOME/.config/systemd/user/wacom-pen.service"
+
+if [ -d "$HOME/.config/wacom-pen" ] && [ ! -e "$HOME/.config/oma-pen" ]; then
+  mv "$HOME/.config/wacom-pen" "$HOME/.config/oma-pen"
+  say "moved the saved config to ~/.config/oma-pen/config.json"
+fi
+
+for legacy in "${LEGACY_IDS[@]}"; do
+  if [ -d "$HOME/.config/omarchy/plugins/$legacy" ]; then
+    rm -rf "$HOME/.config/omarchy/plugins/$legacy"
+    say "removed the old plugin folder ($legacy)"
+  fi
+done
+
+rm -f "$HOME/.local/bin/wacom-pen-daemon.py" "$HOME/.local/bin/wacom-pen-ctl"
+
 # --- files ----------------------------------------------------------------
 install -d "$HOME/.local/bin" \
            "$HOME/.config/omarchy/plugins/$PLUGIN_ID" \
            "$HOME/.config/systemd/user" \
-           "$HOME/.config/wacom-pen"
+           "$HOME/.config/oma-pen"
 
-install -m 755 "$HERE/files/.local/bin/wacom-pen-daemon.py" "$HOME/.local/bin/wacom-pen-daemon.py"
-install -m 755 "$HERE/files/.local/bin/wacom-pen-ctl"       "$HOME/.local/bin/wacom-pen-ctl"
+install -m 755 "$HERE/files/.local/bin/oma-pen-daemon.py" "$HOME/.local/bin/oma-pen-daemon.py"
+install -m 755 "$HERE/files/.local/bin/oma-pen-ctl"       "$HOME/.local/bin/oma-pen-ctl"
 install -m 644 "$HERE/files/.config/omarchy/plugins/$PLUGIN_ID/manifest.json" \
                "$HOME/.config/omarchy/plugins/$PLUGIN_ID/manifest.json"
 install -m 644 "$HERE/files/.config/omarchy/plugins/$PLUGIN_ID/Panel.qml" \
                "$HOME/.config/omarchy/plugins/$PLUGIN_ID/Panel.qml"
-install -m 644 "$HERE/files/.config/systemd/user/wacom-pen.service" \
-               "$HOME/.config/systemd/user/wacom-pen.service"
+install -m 644 "$HERE/files/.config/systemd/user/oma-pen.service" \
+               "$HOME/.config/systemd/user/oma-pen.service"
 
-if [ -f "$HOME/.config/wacom-pen/config.json" ]; then
-  say "kept existing config: ~/.config/wacom-pen/config.json"
+if [ -f "$HOME/.config/oma-pen/config.json" ]; then
+  say "kept existing config: ~/.config/oma-pen/config.json"
 else
-  install -m 644 "$HERE/files/.config/wacom-pen/config.json" "$HOME/.config/wacom-pen/config.json"
-  say "installed default config: ~/.config/wacom-pen/config.json"
+  install -m 644 "$HERE/files/.config/oma-pen/config.json" "$HOME/.config/oma-pen/config.json"
+  say "installed default config: ~/.config/oma-pen/config.json"
 fi
 
 # --- device permissions ---------------------------------------------------
@@ -91,6 +122,18 @@ install_root_file() {
 install_device_access() {
   install_root_file "$UDEV_RULE_SRC" "$UDEV_RULE_DST" "the tablet udev rule"
   install_root_file "$MODULE_CONF_SRC" "$MODULE_CONF_DST" "the uinput module-load rule"
+  # The 1.x rules only differ in their file names; drop them once the new
+  # ones are in place so a machine never carries both.
+  if [ ${#SUDO[@]} -gt 0 ] && [ -f "$UDEV_RULE_DST" ]; then
+    if [ -f /etc/udev/rules.d/70-wacom-pen.rules ]; then
+      "${SUDO[@]}" rm -f /etc/udev/rules.d/70-wacom-pen.rules >/dev/null 2>&1 || true
+      say "removed the old 70-wacom-pen.rules"
+    fi
+    if [ -f /etc/modules-load.d/wacom-pen.conf ]; then
+      "${SUDO[@]}" rm -f /etc/modules-load.d/wacom-pen.conf >/dev/null 2>&1 || true
+      say "removed the old wacom-pen.conf module rule"
+    fi
+  fi
   if [ ${#SUDO[@]} -eq 0 ]; then
     say "then: sudo modprobe uinput"
     say "and:  sudo udevadm control --reload-rules && sudo udevadm trigger --action=change --subsystem-match=input"
@@ -105,18 +148,12 @@ install_device_access() {
 
 install_device_access
 
-# --- migrate from the pre-1.2 plugin id -----------------------------------
-if [ -d "$HOME/.config/omarchy/plugins/$LEGACY_ID" ]; then
-  rm -rf "$HOME/.config/omarchy/plugins/$LEGACY_ID"
-  say "removed legacy plugin folder ($LEGACY_ID)"
-fi
-
 # --- bar widget -----------------------------------------------------------
 if [ -f "$SHELL_JSON" ]; then
-  python3 - "$SHELL_JSON" "$PLUGIN_ID" "$LEGACY_ID" <<'PY'
+  python3 - "$SHELL_JSON" "$PLUGIN_ID" "${LEGACY_IDS[@]}" <<'PY'
 import json, sys
 
-path, plugin, legacy = sys.argv[1], sys.argv[2], sys.argv[3]
+path, plugin, *legacy = sys.argv[1:]
 with open(path) as fh:
     data = json.load(fh)
 layout = data.setdefault("bar", {}).setdefault("layout", {})
@@ -126,8 +163,8 @@ for side in ("left", "center", "centerBegin", "centerEnd", "right"):
     rebuilt = []
     side_changed = False
     for e in entries:
-        if isinstance(e, dict) and e.get("id") == legacy:
-            # Drop the legacy id; keep the widget's position on the right side.
+        if isinstance(e, dict) and e.get("id") in legacy:
+            # Drop the old id; keep the widget's position on the right side.
             if side == "right":
                 rebuilt.append({"id": plugin})
             side_changed = True
@@ -136,7 +173,7 @@ for side in ("left", "center", "centerBegin", "centerEnd", "right"):
     if side_changed:
         layout[side] = rebuilt
         changed = True
-        print(f"  migrated legacy bar entry ({legacy}) on {side}")
+        print(f"  migrated the old bar entry on {side}")
 right = layout.setdefault("right", [])
 if not any(isinstance(e, dict) and e.get("id") == plugin for e in right):
     right.append({"id": plugin})
@@ -153,35 +190,42 @@ fi
 
 # --- main menu entry ------------------------------------------------------
 if [ -f "$MENU_FILE" ]; then
-  python3 - "$MENU_FILE" "$PLUGIN_ID" "$LEGACY_ID" <<'PY'
+  python3 - "$MENU_FILE" "$PLUGIN_ID" "$MENU_KEY" "$LEGACY_MENU_KEY" "${LEGACY_IDS[@]}" <<'PY'
 import sys, time, shutil
 
-path, plugin, legacy = sys.argv[1], sys.argv[2], sys.argv[3]
-row = ('  "pensetup": {"icon":"\u270e","label":"Pen Setup",'
-       '"aliases":["pen","pensetup","zenpen","wacom","tablet","stylus"],'
-       '"description":"Mouse / pressure modes and per-app pen rules",'
-       '"action":"omarchy-shell ' + plugin + ' toggle"},\n')
+path, plugin, key, legacy_key, *legacy_ids = sys.argv[1:]
+row = ('  "%s": {"icon":"\u270e","label":"OmaPenDriver",'
+       '"aliases":["pen","omapen","oma pen driver","pen driver","zenpen",'
+       '"wacom","tablet","stylus"],'
+       '"description":"Mouse / pressure modes, tip curve and per-app pen rules",'
+       '"action":"omarchy-shell ' + plugin + ' toggle"},\n') % key
 with open(path) as fh:
     text = fh.read()
-if '"pensetup"' in text:
-    old = '"action":"omarchy-shell %s toggle"' % legacy
-    new = '"action":"omarchy-shell %s toggle"' % plugin
-    if old in text:
-        text = text.replace(old, new)
-        with open(path, "w") as fh:
-            fh.write(text)
-        print("  updated the Pen Setup menu row action")
-    else:
-        print("  menu entry already present (pensetup)")
-else:
-    shutil.copy2(path, path + ".bak." + str(int(time.time())))
+original = text
+lines = text.splitlines(keepends=True)
+out = []
+found = False
+for line in lines:
+    stripped = line.strip()
+    if stripped.startswith('"%s":' % legacy_key) or stripped.startswith('"%s":' % key):
+        if not found:
+            out.append(row)
+            found = True
+        continue
+    out.append(line)
+text = "".join(out)
+if not found:
     idx = text.rfind("}")
     if idx == -1:
         raise SystemExit("could not find the end of the menu file")
     text = text[:idx] + row + text[idx:]
+    print("  added the OmaPenDriver row to the main menu")
+else:
+    print("  wrote the OmaPenDriver menu row")
+if text != original:
+    shutil.copy2(path, path + ".bak." + str(int(time.time())))
     with open(path, "w") as fh:
         fh.write(text)
-    print("  added the Pen Setup row to the main menu")
 PY
 else
   say "no menu file found — skip the Super+Space entry"
@@ -189,14 +233,14 @@ fi
 
 # --- service --------------------------------------------------------------
 systemctl --user daemon-reload
-systemctl --user enable wacom-pen.service
+systemctl --user enable oma-pen.service
 # Restart (not just enable --now) so an update actually picks up the new daemon.
-systemctl --user restart wacom-pen.service
+systemctl --user restart oma-pen.service
 sleep 1
-if systemctl --user is-active --quiet wacom-pen.service; then
-  say "wacom-pen.service is running"
+if systemctl --user is-active --quiet oma-pen.service; then
+  say "oma-pen.service is running"
 else
-  echo "WARNING: wacom-pen.service did not start; check: journalctl --user -u wacom-pen.service" >&2
+  echo "WARNING: oma-pen.service did not start; check: journalctl --user -u oma-pen.service" >&2
 fi
 
 # --- shell reload ---------------------------------------------------------
@@ -207,5 +251,5 @@ fi
 
 echo
 echo "Done. Look for the pen icon on the right side of the bar,"
-echo "or press Super+Space and type 'pen'."
+echo "or press Super+Space and type 'oma pen' (or 'pen')."
 echo "If the widget is missing, run: omarchy restart shell"

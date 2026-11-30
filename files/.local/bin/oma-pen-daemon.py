@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pen setup daemon for any graphics tablet.
+"""OmaPenDriver daemon for any graphics tablet.
 
 Finds a tablet by its input capabilities (a stylus pen, and a pad with express
 keys or touch strips — no vendor or model name required), owns its pen and pad,
@@ -49,9 +49,9 @@ Pressure curve
     five points to shape how quickly the tip response builds up. Points are
     monotonic; the identity curve leaves the tablet's own response untouched.
 
-Control socket: $XDG_RUNTIME_DIR/wacom-pen.sock
-Config:         ~/.config/wacom-pen/config.json
-CLI:            wacom-pen-ctl
+Control socket: $XDG_RUNTIME_DIR/oma-pen.sock
+Config:         ~/.config/oma-pen/config.json
+CLI:            oma-pen-ctl
 """
 
 import fnmatch
@@ -71,7 +71,7 @@ from evdev import AbsInfo, UInput, ecodes as e
 # Any graphics tablet, not just Wacom, and not any one model: devices are
 # matched by their input capabilities (a stylus pen, and a pad with express
 # keys / touch strips), with no vendor requirement by default. Override
-# "devices" in ~/.config/wacom-pen/config.json to narrow the search by name or
+# "devices" in ~/.config/oma-pen/config.json to narrow the search by name or
 # to limit it to specific USB vendors (see README).
 # All uinput devices created by this daemon report this phys string, so they
 # can never be mistaken for the physical tablet.
@@ -104,10 +104,10 @@ CLICK_SHAKE_PX = 14.0
 CLICK_SHAKE_TABLET_PX = 2.0
 SCREEN_SPAN_TTL = 30.0
 
-CONFIG_DIR = os.path.expanduser("~/.config/wacom-pen")
+CONFIG_DIR = os.path.expanduser("~/.config/oma-pen")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-SOCKET_PATH = os.path.join(RUNTIME_DIR, "wacom-pen.sock")
+SOCKET_PATH = os.path.join(RUNTIME_DIR, "oma-pen.sock")
 
 PEN_BUTTONS = ("tip", "stylus", "stylus2", "stylus3")
 PAD_BUTTONS = tuple(f"pad:{i}" for i in range(len(PAD_KEY_CODES)))
@@ -204,7 +204,7 @@ def log(msg):
     print(f"{time.strftime('%H:%M:%S')} {msg}", file=sys.stderr, flush=True)
 
 
-DEBUG = os.environ.get("WACOM_DEBUG", "0") == "1"
+DEBUG = os.environ.get("OMA_PEN_DEBUG", "0") == "1"
 
 
 def debug(msg):
@@ -500,18 +500,18 @@ def permission_state():
     uinput_ok = os.access("/dev/uinput", os.W_OK)
     if not input_ok and not uinput_ok:
         hint = (
-            "A tablet is connected but Pen Setup cannot read its "
+            "A tablet is connected but OmaPenDriver cannot read its "
             "/dev/input nodes or create /dev/uinput devices. Re-run "
             "./install.sh to install the udev rule, then restart the daemon."
         )
     elif not input_ok:
         hint = (
-            "A tablet is connected but Pen Setup cannot read its "
+            "A tablet is connected but OmaPenDriver cannot read its "
             "/dev/input nodes. Re-run ./install.sh to install the udev rule."
         )
     elif not uinput_ok:
         hint = (
-            "Pen Setup cannot create /dev/uinput devices. Re-run ./install.sh "
+            "OmaPenDriver cannot create /dev/uinput devices. Re-run ./install.sh "
             "to install the udev rule."
         )
     else:
