@@ -44,6 +44,11 @@ Tip stabilisation
     mode, 2 px in tablet mode). This keeps a tap a clean click instead of
     letting tiny movement turn it into a drag.
 
+Pressure curve
+    "pressureCurve": [0, 0.25, 0.5, 0.75, 1] maps input pressure (0..1) through
+    five points to shape how quickly the tip response builds up. Points are
+    monotonic; the identity curve leaves the tablet's own response untouched.
+
 Control socket: $XDG_RUNTIME_DIR/wacom-pen.sock
 Config:         ~/.config/wacom-pen/config.json
 CLI:            wacom-pen-ctl
@@ -104,7 +109,7 @@ CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 SOCKET_PATH = os.path.join(RUNTIME_DIR, "wacom-pen.sock")
 
-PEN_BUTTONS = ("tip", "stylus", "stylus2")
+PEN_BUTTONS = ("tip", "stylus", "stylus2", "stylus3")
 PAD_BUTTONS = tuple(f"pad:{i}" for i in range(len(PAD_KEY_CODES)))
 STRIP_BUTTONS = ("strip:0", "strip:1")
 RING_BUTTONS = ("ring:0",)
@@ -153,11 +158,20 @@ DEFAULT_BUTTONS = {
     "tip": "mouse:left",
     "stylus": "mouse:right",
     "stylus2": "mouse:middle",
+    "stylus3": "none",
     **{f"pad:{i}": "none" for i in range(8)},
     "strip:0": "scroll:vertical",
     "strip:1": "scroll:vertical",
     "ring:0": "scroll:vertical",
 }
+
+# Tip-pressure response curve: five output values (0..1) sampled at input
+# pressure 0, 25, 50, 75 and 100 %. The identity curve leaves pressure as the
+# tablet reports it; dragging a point up makes light strokes register harder
+# ("soft"), dragging down makes them lighter ("firm"). Kept monotonic so the
+# response always rises with pressure.
+CURVE_POINTS = 5
+DEFAULT_CURVE = [0.0, 0.25, 0.5, 0.75, 1.0]
 
 DEFAULT_CONFIG = {
     "version": 2,
@@ -174,6 +188,7 @@ DEFAULT_CONFIG = {
     "buttons": dict(DEFAULT_BUTTONS),
     "stripSensitivity": 1.0,
     "pressureSensitivity": 1.0,
+    "pressureCurve": list(DEFAULT_CURVE),
     "area": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
 }
 
@@ -247,6 +262,45 @@ def clean_gain(raw, fallback=1.0):
     return clamp(round(value, 2), 0.25, 4.0)
 
 
+def clean_curve(raw):
+    """Normalise a tip-sensitivity curve to five monotonic 0..1 values.
+
+    An invalid curve falls back to the identity response, so a hand-edited
+    config can never make the pen unusable. Later points are raised to at
+    least the previous one, which keeps the curve monotonic while preserving
+    the shape the user drew.
+    """
+    if not isinstance(raw, (list, tuple)) or len(raw) != CURVE_POINTS:
+        return list(DEFAULT_CURVE)
+    values = []
+    for item in raw:
+        try:
+            value = float(item)
+        except (TypeError, ValueError):
+            return list(DEFAULT_CURVE)
+        if value != value:  # NaN
+            return list(DEFAULT_CURVE)
+        values.append(clamp(value, 0.0, 1.0))
+    for i in range(1, len(values)):
+        if values[i] < values[i - 1]:
+            values[i] = values[i - 1]
+    return [round(value, 4) for value in values]
+
+
+def curve_value(curve, t):
+    """Piecewise-linear lookup of a 0..1 pressure through a 5-point curve."""
+    t = clamp(t, 0.0, 1.0)
+    last = len(curve) - 1
+    if last <= 0:
+        return curve[0] if curve else t
+    pos = t * last
+    index = int(pos)
+    if index >= last:
+        return curve[last]
+    frac = pos - index
+    return curve[index] + (curve[index + 1] - curve[index]) * frac
+
+
 def clean_devices(raw):
     """Optional discovery overrides: name substrings and USB vendor ids.
 
@@ -306,6 +360,7 @@ def load_config():
     cfg["buttons"] = buttons
     cfg["stripSensitivity"] = clean_gain(data.get("stripSensitivity"), 1.0)
     cfg["pressureSensitivity"] = clean_gain(data.get("pressureSensitivity"), 1.0)
+    cfg["pressureCurve"] = clean_curve(data.get("pressureCurve"))
     cfg["devices"] = clean_devices(data.get("devices"))
     cfg["area"] = clean_area(data.get("area"))
     cfg["enabled"] = bool(cfg.get("enabled", True))
@@ -503,13 +558,25 @@ def extra_button_id(code):
     return f"extra:{ev_key_name(code)}"
 
 
+PEN_TOOL_KEYS = {
+    e.BTN_TOOL_PEN, e.BTN_TOOL_BRUSH, e.BTN_TOOL_PENCIL, e.BTN_TOOL_AIRBRUSH,
+}
+
+
 def is_pen_device(dev, hint=""):
     keys, abs_codes = device_facts(dev)
-    # A pen interface has a stylus tool and absolute X/Y. Touch digitizers
-    # (ABS_MT_*) are excluded so a laptop touchscreen is not grabbed as a pen.
+    # A pen interface has absolute X/Y and either a stylus tool code or a
+    # pressure axis with a touch flag. Some tablets report BTN_TOOL_BRUSH /
+    # PENCIL / AIRBRUSH instead of BTN_TOOL_PEN, and a few budget models only
+    # report pressure + BTN_TOUCH. Touch digitizers (ABS_MT_*) are excluded so
+    # a laptop touchscreen is not grabbed as a pen.
     if e.ABS_MT_POSITION_X in abs_codes:
         return False
-    if not (e.BTN_TOOL_PEN in keys and e.ABS_X in abs_codes and e.ABS_Y in abs_codes):
+    if e.ABS_X not in abs_codes or e.ABS_Y not in abs_codes:
+        return False
+    has_tool = bool(keys & PEN_TOOL_KEYS)
+    has_pressure = e.ABS_PRESSURE in abs_codes and e.BTN_TOUCH in keys
+    if not (has_tool or has_pressure):
         return False
     return not hint or hint in (dev.name or "").lower()
 
@@ -577,17 +644,33 @@ def find_pad_devices(devices, pen):
     if pen is None:
         return []
     hint = (devices.get("pad") or "").lower()
+    try:
+        pen_phys = pen.phys
+        pen_info = pen.info
+    except OSError:
+        return []
+    # Some tablets (notably a few Huion/XP-Pen models) put the express keys on
+    # a separate USB interface with a different `phys` string. Fall back to the
+    # pen's vendor/product/bus when phys does not match, so those pads are still
+    # found; capability checks below keep unrelated devices out.
+    match_ids = bool(pen_info.vendor or pen_info.product)
     out = []
     for dev in candidate_devices(devices):
         if dev is pen:
             dev.close()
             continue
         try:
-            same_phys = dev.phys == pen.phys
+            same_phys = dev.phys == pen_phys
+            same_ids = (
+                match_ids
+                and dev.info.vendor == pen_info.vendor
+                and dev.info.product == pen_info.product
+                and dev.info.bustype == pen_info.bustype
+            )
         except OSError:
             dev.close()
             continue
-        if not same_phys:
+        if not (same_phys or same_ids):
             dev.close()
             continue
         if is_virtual(dev) or is_pen_device(dev):
@@ -951,6 +1034,9 @@ class PenDaemon:
         self.ax = None
         self.ay = None
         self.press = None
+        # Which pen buttons this tablet actually reports (tip + any side
+        # buttons). The panel renders a mapping row per entry.
+        self.pen_buttons = ["tip", "stylus", "stylus2"]
         self.pos = [0, 0]
         self.pressure = 0
         # Pen proximity (None = not seen yet, True = hovering, False = lifted).
@@ -1068,6 +1154,19 @@ class PenDaemon:
             return
         self.access_logged = False
         self.pen = dev
+        try:
+            keys, _abs_codes = device_facts(dev)
+            self.pen_buttons = ["tip"]
+            if e.BTN_STYLUS in keys:
+                self.pen_buttons.append("stylus")
+            if e.BTN_STYLUS2 in keys:
+                self.pen_buttons.append("stylus2")
+            if e.BTN_STYLUS3 in keys:
+                self.pen_buttons.append("stylus3")
+        except OSError:
+            self.pen_buttons = ["tip", "stylus", "stylus2"]
+        self.proximity = None
+        self.last_pad_search = 0.0
         self.ax = dev.absinfo(e.ABS_X)
         self.ay = dev.absinfo(e.ABS_Y)
         try:
@@ -1283,7 +1382,16 @@ class PenDaemon:
 
     def close_pen(self):
         if self.pen is None:
+            # Still reflect that the emulation is not usable and let the next
+            # hotplug poll retry immediately (e.g. after a select() failure).
+            self.effective = "native"
+            self.last_pen_search = 0.0
+            self.last_pad_search = 0.0
             return
+        # A tablet can be unplugged while the tip or a barrel button is held.
+        # Release every virtual button before dropping the pen, otherwise the
+        # compositor is left with a stuck left-click until the daemon restarts.
+        self.release_all()
         try:
             if self.grabbed:
                 self.pen.ungrab()
@@ -1299,6 +1407,14 @@ class PenDaemon:
         self.tip_down = False
         self.click_anchor = None
         self.click_unlocked = False
+        # Forget the old device's state so a re-plugged tablet starts clean and
+        # is picked up on the next poll (not after the 2 s search backoff).
+        self.proximity = None
+        self.screen_pos = None
+        self.pressure = 0
+        self.last_pen_search = 0.0
+        self.last_pad_search = 0.0
+        self.effective = "native"
 
     def close_pad(self):
         if not self.pads:
@@ -1330,6 +1446,7 @@ class PenDaemon:
         self.ring_btn_index = {}
         self.extra_keys = []
         self.extra_key_index = {}
+        self.last_pad_search = 0.0
 
     # -- mode ----------------------------------------------------------
 
@@ -1432,12 +1549,23 @@ class PenDaemon:
                      self.ay.min, self.ay.max)
 
     def scale_pressure(self, value):
-        """Apply the configured pressure gain, keeping the tablet's own range."""
-        gain = self.cfg.get("pressureSensitivity", 1.0)
+        """Apply the pressure gain and the tip curve in the tablet's own range.
+
+        The gain (Firm / Normal / Soft / Very soft) is a quick linear trim; the
+        curve then shapes how quickly pressure builds across the whole stroke.
+        An identity curve keeps the previous behaviour exactly.
+        """
         info = self.press
-        if info is None or info.max <= info.min or gain == 1.0:
+        if info is None or info.max <= info.min:
             return value
-        scaled = info.min + (value - info.min) * gain
+        gain = self.cfg.get("pressureSensitivity", 1.0)
+        curve = self.cfg.get("pressureCurve") or DEFAULT_CURVE
+        if gain == 1.0 and curve == DEFAULT_CURVE:
+            return value
+        span = info.max - info.min
+        t = clamp((value - info.min) / span * gain, 0.0, 1.0)
+        t = curve_value(curve, t)
+        scaled = info.min + t * span
         return clamp(round(scaled), info.min, info.max)
 
     def screen_span(self):
@@ -1483,6 +1611,33 @@ class PenDaemon:
         elif self.effective == "tablet" and self.tablet_ok:
             self.tablet.write(e.EV_ABS, e.ABS_X, self.to_tablet(e.ABS_X, self.pos[0]))
             self.tablet.write(e.EV_ABS, e.ABS_Y, self.to_tablet(e.ABS_Y, self.pos[1]))
+            self.tablet.write(e.EV_SYN, e.SYN_REPORT, 0)
+
+    def nudge_pointer(self):
+        """Send one real motion sample without moving the pen.
+
+        X reports motion only when the absolute position changes, so rewriting
+        the same coordinates when focus comes back to a tablet app leaves that
+        app without a pointer sample: PhotoCraft keeps its hand cursor hidden
+        until the next click. Move one screen pixel away and straight back,
+        which is the smallest step the server cannot round away.
+        """
+        if self.effective != "tablet" or not self.tablet_ok or self.tip_down:
+            return
+        x = self.to_tablet(e.ABS_X, self.pos[0])
+        y = self.to_tablet(e.ABS_Y, self.pos[1])
+        width, height = self.screen_span()
+        step_x = max(1, int((self.ax.max - self.ax.min) // max(1.0, width)))
+        step_y = max(1, int((self.ay.max - self.ay.min) // max(1.0, height)))
+        if x + step_x <= self.ax.max:
+            away = (x + step_x, y)
+        elif y + step_y <= self.ay.max:
+            away = (x, y + step_y)
+        else:
+            away = (x - step_x, y - step_y)
+        for nx, ny in (away, (x, y)):
+            self.tablet.write(e.EV_ABS, e.ABS_X, clamp(nx, int(self.ax.min), int(self.ax.max)))
+            self.tablet.write(e.EV_ABS, e.ABS_Y, clamp(ny, int(self.ay.min), int(self.ay.max)))
             self.tablet.write(e.EV_SYN, e.SYN_REPORT, 0)
 
     # -- actions -------------------------------------------------------
@@ -1638,6 +1793,8 @@ class PenDaemon:
                 self.run_action(self.mapped_action("stylus"), 1, "pen")
             elif code == e.BTN_STYLUS2:
                 self.run_action(self.mapped_action("stylus2"), 1, "pen")
+            elif code == e.BTN_STYLUS3:
+                self.run_action(self.mapped_action("stylus3"), 1, "pen")
 
     # -- pen events -----------------------------------------------------
 
@@ -1654,8 +1811,9 @@ class PenDaemon:
             events = list(self.pen.read())
         except OSError:
             log("pen disconnected; standby (waiting for a tablet)")
+            self.release_all()
+            self.close_pad()
             self.close_pen()
-            self.effective = "native"
             return
 
         dirty_tablet = False
@@ -1744,6 +1902,8 @@ class PenDaemon:
                     self.run_action(self.mapped_action("stylus"), ev.value, "pen")
                 elif ev.code == e.BTN_STYLUS2:
                     self.run_action(self.mapped_action("stylus2"), ev.value, "pen")
+                elif ev.code == e.BTN_STYLUS3:
+                    self.run_action(self.mapped_action("stylus3"), ev.value, "pen")
                 elif ev.code in (e.BTN_TOOL_PEN, e.BTN_TOOL_RUBBER):
                     if ev.value:
                         self.proximity = True
@@ -2019,6 +2179,7 @@ class PenDaemon:
             "buttons": dict(self.cfg.get("buttons", {})),
             "stripSensitivity": self.cfg.get("stripSensitivity", 1.0),
             "pressureSensitivity": self.cfg.get("pressureSensitivity", 1.0),
+            "pressureCurve": list(self.cfg.get("pressureCurve") or DEFAULT_CURVE),
             "area": dict(self.cfg.get("area", {})),
             "activeClass": self.active,
             "effectiveMode": self.effective,
@@ -2027,6 +2188,7 @@ class PenDaemon:
             "penPresent": self.pen is not None,
             "padPresent": self.pad is not None,
             "penName": self.pen.name if self.pen is not None else "",
+            "penButtons": list(self.pen_buttons or ["tip", "stylus", "stylus2"]),
             "padName": self.pad.name if self.pad is not None else "",
             "padButtons": len(self.pad_keys),
             "strips": len(self.strip_axes),
@@ -2118,6 +2280,17 @@ class PenDaemon:
             self.cfg["pressureSensitivity"] = clean_gain(
                 req.get("value", 1.0), self.cfg.get("pressureSensitivity", 1.0)
             )
+            save_config(self.cfg)
+
+        elif cmd == "set-pressure-curve":
+            raw = req.get("curve")
+            if not isinstance(raw, (list, tuple)) or len(raw) != CURVE_POINTS:
+                return {"ok": False, "error": f"curve must be {CURVE_POINTS} numbers"}
+            self.cfg["pressureCurve"] = clean_curve(raw)
+            save_config(self.cfg)
+
+        elif cmd == "reset-pressure-curve":
+            self.cfg["pressureCurve"] = list(DEFAULT_CURVE)
             save_config(self.cfg)
 
         elif cmd == "set-area":
@@ -2263,11 +2436,14 @@ class PenDaemon:
             try:
                 readable, _, _ = select.select(fds, [], [], 0.5)
             except (OSError, ValueError):
-                if self.pen is not None:
-                    self.close_pen()
-                if self.pads:
-                    self.close_pad()
+                # A descriptor went bad (tablet unplugged mid-select). Drop every
+                # grabbed device and any held virtual button, then wait for the
+                # hotplug poll to attach the tablet again.
+                self.release_all()
+                self.close_pad()
+                self.close_pen()
                 self.hypr.sock = None
+                self.hypr.buf = b""
                 continue
 
             for fd in readable:

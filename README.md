@@ -29,6 +29,7 @@ Grab the latest package from **[Releases](https://github.com/DanielBeaudryGIThub
 |---|---|
 | **Mouse / pressure mode** | One toggle switches the pen between a plain absolute pointer and a pressure+tilting virtual tablet. |
 | **Pressure sensitivity** | Four levels (Firm / Normal / Soft / Very soft) scale how quickly pen pressure builds up in pressure mode. |
+| **Tip sensitivity curve** | Drag a five-point curve in the panel to shape how pressure builds in pressure mode — softer, firmer, or a custom response. |
 | **Stable tip clicks** | While the tip is down, up to 14 px of hand shake is ignored in mouse mode (2 px in tablet mode) so a tap stays a clean click instead of drifting into a drag. |
 | **Per-application rules** | Switch modes automatically by window class (`*krita*`, `*gimp*`, `*inkscape*`, `*xournal*` are pre-seeded). Add the focused app from the panel with one click. |
 | **Button mapping** | Pen tip, both barrel buttons, the pad's express keys and touch strips — map each to a mouse action, a scroll action or a keyboard shortcut. |
@@ -36,6 +37,30 @@ Grab the latest package from **[Releases](https://github.com/DanielBeaudryGIThub
 | **Touch strips** | Continuous high-resolution wheel events: a slow stroke scrolls ~24 notches, a quick flick accelerates up to ~2.2×. Sensitivity: Gentle / Normal / Fast / Very fast. |
 | **Bar widget + menu row** | Lives on the right side of the Omarchy bar, and opens from Super+Space (search "pen"). |
 | **CLI** | `wacom-pen-ctl` for scripts: mode, buttons, strips, area, status. |
+
+## Tablet compatibility
+
+Detection is capability-based, not model-based: the daemon looks for a stylus
+interface and a pad that exposes express keys, touch strips or a ring/dial, so
+Wacom, Huion, XP-Pen, Gaomon, VEIKK, Xencelabs and other evdev tablets work
+without a model list.
+
+- A pad can be split across several event nodes; they are matched to the pen by
+  `phys`, with a vendor/product fallback for tablets that use a separate USB
+  interface.
+- Express keys (`BTN_0..BTN_9`), keyboard-style pad keys, touch strips
+  (`ABS_RX`/`ABS_RY`), a touch ring (`ABS_WHEEL`), a physical dial
+  (`REL_WHEEL`) and the dial's press button are all mapped individually.
+- Two- and three-button pens are supported (`BTN_STYLUS`, `BTN_STYLUS2`,
+  `BTN_STYLUS3`).
+- `devices.vendors` / `devices.pen` / `devices.pad` in
+  `~/.config/wacom-pen/config.json` can restrict discovery when several
+  tablets are connected.
+
+Limitations: a tablet that only exposes a proprietary HID interface (no
+`/dev/input/event*` stylus node) cannot be driven by evdev; the eraser and
+multi-touch gestures pass through to the app in pressure mode; and battery or
+wireless-status reporting is not managed.
 
 ## Requirements
 
@@ -107,6 +132,9 @@ The installer is idempotent: re-running it keeps your existing
 - **Button mapping** — pen tip, barrel buttons, express keys, touch strips.
 - **Scroll sensitivity** — Gentle / Normal / Fast / Very fast.
 - **Pressure sensitivity** — Firm / Normal / Soft / Very soft.
+- **Tip sensitivity curve** — drag any of the five dots in the panel. Up makes
+  light strokes register sooner (softer); down makes them lighter (firmer).
+  The Linear / Soft / Firm buttons are quick presets.
 - **Tip click stabilisation** — movement under 14 px (mouse mode) / 2 px
   (tablet mode) while the tip is down is
   treated as shake, so a tap does not turn into a drag.
@@ -129,6 +157,8 @@ wacom-pen-ctl set-mode mouse|tablet|native
 wacom-pen-ctl set-button stylus "key:ctrl+z"
 wacom-pen-ctl set-strip-sensitivity 1.75
 wacom-pen-ctl set-pressure-sensitivity 2
+wacom-pen-ctl set-pressure-curve 0 0.45 0.7 0.88 1
+wacom-pen-ctl reset-pressure-curve
 wacom-pen-ctl reset-area
 ```
 

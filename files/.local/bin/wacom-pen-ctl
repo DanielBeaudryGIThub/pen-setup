@@ -12,6 +12,9 @@
     wacom-pen-ctl set-button <button> <action>
     wacom-pen-ctl set-strip-sensitivity <0.25-4>
     wacom-pen-ctl set-pressure-sensitivity <0.25-4>
+    wacom-pen-ctl set-pressure-curve <p0> <p1> <p2> <p3> <p4>   # 0..1 each
+    wacom-pen-ctl set-pressure-curve 0,0.45,0.7,0.88,1
+    wacom-pen-ctl reset-pressure-curve
     wacom-pen-ctl set-area <x> <y> <w> <h>   # normalized 0..1
     wacom-pen-ctl reset-area
     wacom-pen-ctl test-button <button>       # fire a mapped action once
@@ -59,6 +62,7 @@ DEFAULT_CONFIG = {
     },
     "area": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
     "pressureSensitivity": 1.0,
+    "pressureCurve": [0.0, 0.25, 0.5, 0.75, 1.0],
 }
 
 
@@ -163,6 +167,7 @@ def fallback_status(error=""):
         "buttons": cfg.get("buttons", {}),
         "stripSensitivity": cfg.get("stripSensitivity", 1.0),
         "pressureSensitivity": cfg.get("pressureSensitivity", 1.0),
+        "pressureCurve": cfg.get("pressureCurve", [0.0, 0.25, 0.5, 0.75, 1.0]),
         "area": cfg.get("area", {}),
         "activeClass": hyprctl_active_class(),
         "effectiveMode": "unknown",
@@ -253,6 +258,10 @@ def print_status(out):
             f"x={area.get('x', 0):.3f} y={area.get('y', 0):.3f} "
             f"w={area.get('w', 1):.3f} h={area.get('h', 1):.3f}"
         )
+
+    curve = out.get("pressureCurve") or []
+    if curve:
+        print("tip curve:     " + " ".join(f"{float(v):.2f}" for v in curve))
 
 
 def main():
@@ -368,6 +377,35 @@ def main():
         out = mutate(
             {"cmd": "set-pressure-sensitivity", "value": value},
             lambda c: c.update(pressureSensitivity=value),
+        )
+
+    elif cmd == "set-pressure-curve":
+        if len(args) >= 6:
+            vals = args[1:6]
+        elif len(args) == 2:
+            vals = [p for p in args[1].split(",") if p != ""]
+        else:
+            vals = []
+        if len(vals) != 5:
+            log("usage: wacom-pen-ctl set-pressure-curve <p0> <p1> <p2> <p3> <p4>")
+            return 2
+        try:
+            curve = [max(0.0, min(1.0, float(v))) for v in vals]
+        except ValueError:
+            log("curve values must be numbers between 0 and 1")
+            return 2
+        for i in range(1, 5):
+            curve[i] = max(curve[i], curve[i - 1])
+        out = mutate(
+            {"cmd": "set-pressure-curve", "curve": curve},
+            lambda c: c.update(pressureCurve=list(curve)),
+        )
+
+    elif cmd == "reset-pressure-curve":
+        default_curve = [0.0, 0.25, 0.5, 0.75, 1.0]
+        out = mutate(
+            {"cmd": "reset-pressure-curve"},
+            lambda c: c.update(pressureCurve=list(default_curve)),
         )
 
     elif cmd == "set-area":

@@ -162,13 +162,25 @@ Panel {
     return out
   }
 
+  readonly property var penButtonIds: {
+    var arr = st.penButtons
+    return (Array.isArray(arr) && arr.length > 0) ? arr : ["tip", "stylus", "stylus2"]
+  }
+
   readonly property var penMappings: {
     var b = st.buttons || ({})
-    return [
-      { id: "tip", label: "Pen tip", action: b["tip"] || "none" },
-      { id: "stylus", label: "Lower side button", action: b["stylus"] || "none" },
-      { id: "stylus2", label: "Upper side button", action: b["stylus2"] || "none" }
-    ]
+    var labels = {
+      tip: "Pen tip",
+      stylus: "Lower side button",
+      stylus2: "Upper side button",
+      stylus3: "Third side button"
+    }
+    var out = []
+    for (var i = 0; i < penButtonIds.length; i++) {
+      var id = String(penButtonIds[i])
+      out.push({ id: id, label: labels[id] || id, action: b[id] || "none" })
+    }
+    return out
   }
 
   readonly property var padMappings: {
@@ -204,6 +216,18 @@ Panel {
     return isNaN(v) || v <= 0 ? 1 : v
   }
 
+  // Tip-sensitivity curve: five output values (0..1) at input pressure
+  // 0 / 25 / 50 / 75 / 100 %. Dragging a point vertically edits the curve and
+  // the daemon maps every pressure sample through the same five points.
+  property var curve: [0, 0.25, 0.5, 0.75, 1]
+  property int curveDragIndex: -1
+  property bool curveDragging: false
+  property bool curveDirty: false
+
+  onCurveChanged: {
+    if (curveCanvas) curveCanvas.requestPaint()
+  }
+
   readonly property string modeLabel: {
     if (!daemonUp) return "DAEMON NOT RUNNING"
     if (tabletBlocked) return "TABLET FOUND · INPUT ACCESS DENIED"
@@ -220,6 +244,89 @@ Panel {
 
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v))
+  }
+
+  function rgba(c, a) {
+    return "rgba(" + Math.round(c.r * 255) + "," + Math.round(c.g * 255) + ","
+      + Math.round(c.b * 255) + "," + a + ")"
+  }
+
+  function curvePad() {
+    return 14
+  }
+
+  function curveX(index) {
+    var pad = curvePad()
+    return pad + (index / 4) * Math.max(1, curveCanvas.width - pad * 2)
+  }
+
+  function curveY(value) {
+    var pad = curvePad()
+    return pad + (1 - value) * Math.max(1, curveCanvas.height - pad * 2)
+  }
+
+  function nearestCurveIndex(x) {
+    var best = 0
+    var bestDist = 1e9
+    for (var i = 0; i < 5; i++) {
+      var d = Math.abs(curveX(i) - x)
+      if (d < bestDist) { bestDist = d; best = i }
+    }
+    return best
+  }
+
+  function setCurveFromY(index, y) {
+    if (index < 0 || index > 4) return
+    var pad = curvePad()
+    var h = Math.max(1, curveCanvas.height - pad * 2)
+    var v = clamp(1 - (y - pad) / h, 0, 1)
+    var c = curve.slice()
+    var lo = index > 0 ? Number(c[index - 1]) : 0
+    var hi = index < 4 ? Number(c[index + 1]) : 1
+    c[index] = clamp(v, lo, hi)
+    curve = c
+    curveCanvas.requestPaint()
+  }
+
+  function commitCurve() {
+    var c = curve
+    curveDirty = true
+    runAction([
+      "set-pressure-curve",
+      Number(c[0]).toFixed(4), Number(c[1]).toFixed(4),
+      Number(c[2]).toFixed(4), Number(c[3]).toFixed(4),
+      Number(c[4]).toFixed(4)
+    ])
+  }
+
+  function applyCurvePreset(values) {
+    curve = values.slice()
+    curveDirty = true
+    curveCanvas.requestPaint()
+    commitCurve()
+  }
+
+  function applyCurveFromStatus(parsed) {
+    var arr = parsed.pressureCurve
+    if (!Array.isArray(arr) || arr.length !== 5)
+      return
+    var next = []
+    for (var i = 0; i < 5; i++) {
+      var v = Number(arr[i])
+      next.push(isFinite(v) ? clamp(v, 0, 1) : i / 4)
+    }
+    var same = true
+    for (var j = 0; j < 5; j++)
+      if (Math.abs(Number(next[j]) - Number(curve[j])) > 0.0005) same = false
+    if (curveDragging) return
+    if (same) {
+      // The daemon has adopted the curve that was just sent.
+      curveDirty = false
+    } else if (!curveDirty) {
+      // Nothing local is pending: adopt the daemon's curve.
+      curve = next
+      curveCanvas.requestPaint()
+    }
   }
 
   function refresh() {
@@ -383,6 +490,8 @@ Panel {
     if (opened) {
       areaDirty = false
       editingButton = ""
+      curveDragging = false
+      curveDragIndex = -1
       refresh()
     }
   }
@@ -418,6 +527,7 @@ Panel {
         if (parsed && parsed.ok) {
           root.st = parsed
           root.applyAreaFromStatus(parsed)
+          root.applyCurveFromStatus(parsed)
           if (parsed.daemon !== true)
             root.notice = "Pen daemon is not running"
         }
@@ -431,7 +541,10 @@ Panel {
     id: actionProc
     onExited: function(code) {
       root.busy = false
-      if (code !== 0) root.notice = "Command failed (exit " + code + ")"
+      if (code !== 0) {
+        root.notice = "Command failed (exit " + code + ")"
+        root.curveDirty = false
+      }
       refreshTimer.restart()
     }
   }
@@ -652,6 +765,186 @@ Panel {
                 if (String(root.pressureSensitivity) === v) return
                 root.runAction(["set-pressure-sensitivity", v])
               }
+            }
+          }
+
+          // Tip-sensitivity curve: drag any of the five dots vertically. The
+          // dots are ordered by input pressure (0 / 25 / 50 / 75 / 100 %).
+          Item {
+            width: parent.width
+            implicitHeight: curveHeader.implicitHeight
+
+            PanelSectionHeader {
+              id: curveHeader
+              text: "TIP SENSITIVITY CURVE"
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+            }
+
+            Text {
+              anchors.right: parent.right
+              anchors.verticalCenter: curveHeader.verticalCenter
+              text: "drag the dots"
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          Text {
+            text: "In pressure mode, shape how quickly pressure builds. Up = softer (light strokes register sooner); down = firmer."
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+            width: parent.width
+          }
+
+          Item {
+            id: curveBox
+            width: parent.width
+            height: 158
+
+            Rectangle {
+              anchors.fill: parent
+              radius: 12
+              color: Style.controlFill(false, false, root.foreground, root.accent)
+              border.width: 1
+              border.color: Qt.darker(root.foreground, 1.9)
+            }
+
+            Canvas {
+              id: curveCanvas
+              anchors.fill: parent
+              onPaint: {
+                var ctx = getContext("2d")
+                var pad = root.curvePad()
+                var w = Math.max(1, width - pad * 2)
+                var h = Math.max(1, height - pad * 2)
+                ctx.clearRect(0, 0, width, height)
+
+                // grid
+                ctx.strokeStyle = root.rgba(root.foreground, 0.12)
+                ctx.lineWidth = 1
+                for (var g = 0; g <= 4; g++) {
+                  var gx = pad + (g / 4) * w
+                  var gy = pad + (g / 4) * h
+                  ctx.beginPath(); ctx.moveTo(gx, pad); ctx.lineTo(gx, pad + h); ctx.stroke()
+                  ctx.beginPath(); ctx.moveTo(pad, gy); ctx.lineTo(pad + w, gy); ctx.stroke()
+                }
+
+                // identity reference
+                ctx.strokeStyle = root.rgba(root.foreground, 0.22)
+                ctx.lineWidth = 1
+                ctx.setLineDash([4, 4])
+                ctx.beginPath(); ctx.moveTo(pad, pad + h); ctx.lineTo(pad + w, pad); ctx.stroke()
+                ctx.setLineDash([])
+
+                // filled area under the curve
+                ctx.beginPath()
+                ctx.moveTo(pad, root.curveY(Number(root.curve[0])))
+                for (var i = 1; i < 5; i++)
+                  ctx.lineTo(pad + (i / 4) * w, root.curveY(Number(root.curve[i])))
+                ctx.lineTo(pad + w, pad + h)
+                ctx.lineTo(pad, pad + h)
+                ctx.closePath()
+                ctx.fillStyle = root.rgba(root.accent, 0.14)
+                ctx.fill()
+
+                // the curve itself
+                ctx.beginPath()
+                ctx.moveTo(pad, root.curveY(Number(root.curve[0])))
+                for (var k = 1; k < 5; k++)
+                  ctx.lineTo(pad + (k / 4) * w, root.curveY(Number(root.curve[k])))
+                ctx.strokeStyle = root.rgba(root.accent, 1.0)
+                ctx.lineWidth = 2.5
+                ctx.stroke()
+
+                // draggable handles
+                for (var n = 0; n < 5; n++) {
+                  var hx = pad + (n / 4) * w
+                  var hy = root.curveY(Number(root.curve[n]))
+                  var active = root.curveDragIndex === n
+                  ctx.beginPath()
+                  ctx.arc(hx, hy, active ? 8 : 6, 0, Math.PI * 2)
+                  ctx.fillStyle = active
+                    ? root.rgba(root.accent, 1.0)
+                    : root.rgba(root.bar ? root.bar.background : Color.background, 1.0)
+                  ctx.fill()
+                  ctx.strokeStyle = root.rgba(root.accent, 1.0)
+                  ctx.lineWidth = 2
+                  ctx.stroke()
+                }
+              }
+              onWidthChanged: requestPaint()
+              onHeightChanged: requestPaint()
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              preventStealing: true
+              onPressed: function(mouse) {
+                root.curveDragIndex = root.nearestCurveIndex(mouse.x)
+                root.curveDragging = true
+                root.setCurveFromY(root.curveDragIndex, mouse.y)
+                curveCanvas.requestPaint()
+              }
+              onPositionChanged: function(mouse) {
+                if (root.curveDragging && root.curveDragIndex >= 0)
+                  root.setCurveFromY(root.curveDragIndex, mouse.y)
+              }
+              onReleased: {
+                if (!root.curveDragging) return
+                root.curveDragging = false
+                root.curveDragIndex = -1
+                curveCanvas.requestPaint()
+                root.commitCurve()
+              }
+              onCanceled: {
+                root.curveDragging = false
+                root.curveDragIndex = -1
+                curveCanvas.requestPaint()
+              }
+            }
+          }
+
+          Row {
+            width: parent.width
+            spacing: Style.spacing.sm
+
+            Button {
+              width: (parent.width - 2 * parent.spacing) / 3
+              text: "Linear"
+              foreground: root.foreground
+              accent: root.accent
+              fontFamily: root.fontFamily
+              fontSize: Style.font.bodySmall
+              enabled: !root.busy
+              onClicked: root.applyCurvePreset([0, 0.25, 0.5, 0.75, 1])
+            }
+
+            Button {
+              width: (parent.width - 2 * parent.spacing) / 3
+              text: "Soft"
+              foreground: root.foreground
+              accent: root.accent
+              fontFamily: root.fontFamily
+              fontSize: Style.font.bodySmall
+              enabled: !root.busy
+              onClicked: root.applyCurvePreset([0, 0.45, 0.7, 0.88, 1])
+            }
+
+            Button {
+              width: (parent.width - 2 * parent.spacing) / 3
+              text: "Firm"
+              foreground: root.foreground
+              accent: root.accent
+              fontFamily: root.fontFamily
+              fontSize: Style.font.bodySmall
+              enabled: !root.busy
+              onClicked: root.applyCurvePreset([0, 0.08, 0.25, 0.55, 1])
             }
           }
 
